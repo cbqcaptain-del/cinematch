@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CineMatch · 电影对战推荐器</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <style>
+        .tab-content { display: none; }
+        .tab-content.active { display: block; }
+        .vs-card:active { transform: scale(0.95); transition: 0.1s; }
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+        /* 九宫格比例控制 */
+        .grid-item { aspect-ratio: 2 / 3; }
+        #poster-canvas { width: 100%; max-width: 400px; margin: 0 auto; }
+    </style>
+</head>
+<body class="bg-slate-900 text-slate-100 min-h-screen font-sans">
+
+    <header class="py-6 text-center border-b border-slate-800">
+        <h1 class="text-3xl font-black tracking-tighter text-indigo-500 italic">CINEMATCH</h1>
+    </header>
+
+    <nav class="sticky top-0 bg-slate-900/95 backdrop-blur z-50 border-b border-slate-800">
+        <div class="flex max-w-md mx-auto">
+            <button onclick="switchTab('explore')" id="btn-explore" class="tab-btn flex-1 py-4 text-sm font-medium border-b-2 border-indigo-500 text-indigo-500">探索榜单</button>
+            <button onclick="switchTab('vs')" id="btn-vs" class="tab-btn flex-1 py-4 text-sm font-medium border-b-2 border-transparent text-slate-400">VS 推荐</button>
+            <button onclick="switchTab('poster')" id="btn-poster" class="tab-btn flex-1 py-4 text-sm font-medium border-b-2 border-transparent text-slate-400">我的海报</button>
+        </div>
+    </nav>
+
+    <main class="max-w-md mx-auto p-4 pb-24">
+
+        <section id="explore" class="tab-content active space-y-4">
+            <div class="space-y-3 bg-slate-800/50 p-3 rounded-xl border border-slate-800">
+                <div class="flex gap-2 overflow-x-auto no-scrollbar" id="region-filter">
+                    <button onclick="updateFilter('region', '')" class="filter-tag shrink-0 px-3 py-1 rounded-full text-xs bg-indigo-600">全部</button>
+                    <button onclick="updateFilter('region', 'KR')" class="filter-tag shrink-0 px-3 py-1 rounded-full text-xs bg-slate-700">韩国</button>
+                    <button onclick="updateFilter('region', 'JP')" class="filter-tag shrink-0 px-3 py-1 rounded-full text-xs bg-slate-700">日本</button>
+                    <button onclick="updateFilter('region', 'US')" class="filter-tag shrink-0 px-3 py-1 rounded-full text-xs bg-slate-700">美国</button>
+                    <button onclick="updateFilter('region', 'FR|DE|GB|IT')" class="filter-tag shrink-0 px-3 py-1 rounded-full text-xs bg-slate-700">欧洲</button>
+                </div>
+                <div class="flex justify-between items-center">
+                    <select onchange="updateFilter('year', this.value)" class="bg-slate-700 text-xs rounded px-2 py-1 outline-none">
+                        <option value="2024">2024年</option>
+                        <option value="2023">2023年</option>
+                        <option value="2022">2022年</option>
+                    </select>
+                    <select onchange="updateFilter('sort', this.value)" class="bg-slate-700 text-xs rounded px-2 py-1 outline-none">
+                        <option value="vote_average.desc">评分最高</option>
+                        <option value="popularity.desc">热度优先</option>
+                    </select>
+                </div>
+            </div>
+            <div class="grid grid-cols-2 gap-4" id="movie-list"></div>
+        </section>
+
+        <section id="vs" class="tab-content space-y-6">
+            <div id="vs-game-view">
+                <div class="text-center space-y-2 mb-6">
+                    <div class="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden">
+                        <div id="vs-progress" class="bg-indigo-500 h-full transition-all duration-300" style="width: 10%"></div>
+                    </div>
+                    <p class="text-xs text-slate-400 uppercase tracking-widest">Round <span id="vs-round-num">1</span> / 10</p>
+                    <h2 class="text-lg font-bold">哪一部你更想看？</h2>
+                </div>
+                <div class="flex flex-col gap-4" id="vs-container"></div>
+            </div>
+            <div id="vs-result-view" class="hidden text-center space-y-6 py-10">
+                <div class="text-5xl">🎬</div>
+                <h2 class="text-2xl font-black">测试完成！</h2>
+                <div id="favorite-genre" class="text-3xl font-bold text-indigo-400">...</div>
+                <button onclick="resetVsGame()" class="mt-8 px-8 py-3 bg-indigo-600 rounded-full font-bold shadow-lg">再玩一次</button>
+            </div>
+        </section>
+
+        <section id="poster" class="tab-content space-y-6">
+            <div class="space-y-4">
+                <input type="text" id="poster-title-input" oninput="document.getElementById('display-title').innerText=this.value" 
+                    placeholder="输入海报标题，如：我的2024年度清单" 
+                    class="w-full bg-slate-800 border border-slate-700 rounded-lg px-4 py-3 text-sm focus:outline-none focus:border-indigo-500 transition">
+                
+                <div id="poster-canvas" class="bg-slate-950 p-4 rounded-lg shadow-2xl border border-slate-800">
+                    <h2 id="display-title" class="text-center font-bold text-indigo-400 mb-4 tracking-widest">我的电影清单</h2>
+                    <div class="grid grid-cols-3 gap-2" id="grid-container">
+                        </div>
+                    <div class="mt-4 flex justify-between items-center opacity-30 px-1">
+                        <span class="text-[10px] italic">CINEMATCH.App</span>
+                        <span class="text-[10px]">2026 电影足迹</span>
+                    </div>
+                </div>
+
+                <div class="flex gap-2">
+                    <button onclick="generateImage()" class="flex-1 bg-indigo-600 hover:bg-indigo-700 py-3 rounded-xl font-bold text-sm shadow-lg transition">下载图片</button>
+                    <button onclick="clearPoster()" class="px-6 bg-slate-800 hover:bg-slate-700 py-3 rounded-xl text-sm transition">清空</button>
+                </div>
+            </div>
+
+            <div class="pt-6 border-t border-slate-800">
+                <h3 class="text-xs text-slate-500 mb-4 uppercase tracking-widest">点击海报添加到九宫格 (<span id="count">0</span>/9)</h3>
+                <div class="grid grid-cols-4 gap-2" id="movie-pool">
+                    </div>
+            </div>
+        </section>
+
+    </main>
+
+    <script>
+        /**
+         * 1. 配置
+         */
+        const TMDB_ACCESS_TOKEN = 'eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiIxNzgwNWVmYzA4ODMzNGQ4MzEzNGI0ZGY1ZmMzYzBkZCIsIm5iZiI6MTc3NjI2Mzc5OS40NjEsInN1YiI6IjY5ZGZhMjc3MjQ3N2NlNjY5OGFmOTFhNiIsInNjb3BlcyI6WyJhcGlfcmVhZCJdLCJ2ZXJzaW9uIjoxfQ.bUk4j-5GKxLt8AxXuckGz6eVpocQiyUKqFHOZIQRxv8'; 
+        const IMAGE_BASE_URL = 'https://image.tmdb.org/t/p/w500';
+
+        let currentFilters = { region: '', year: '2024', sort: 'vote_average.desc' };
+        
+        // 电影池（假数据）
+        const mockMoviesPool = [
+            { id: 1, title: '奥本海默', genre: '剧情', poster: 'https://images.unsplash.com/photo-1440404653325-ab127d49abc1?w=400' },
+            { id: 2, title: '沙丘 2', genre: '科幻', poster: 'https://images.unsplash.com/photo-1534447677768-be436bb09401?w=400' },
+            { id: 3, title: '头脑特工队 2', genre: '动画', poster: 'https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=400' },
+            { id: 4, title: '死侍与金刚狼', genre: '动作', poster: 'https://images.unsplash.com/photo-1626814026160-2237a95fc5a0?w=400' },
+            { id: 5, title: '寄生虫', genre: '剧情', poster: 'https://images.unsplash.com/photo-1485846234645-a62644f84728?w=400' },
+            { id: 6, title: '极速追杀', genre: '动作', poster: 'https://images.unsplash.com/photo-1598899139739-217e69c5a278?w=400' },
+            { id: 7, title: '星际穿越', genre: '科幻', poster: 'https://images.unsplash.com/photo-1509281373149-e957c6296406?w=400' },
+            { id: 8, title: '爱乐之城', genre: '爱情', poster: 'https://images.unsplash.com/photo-1517604931442-7e0c8ed2963c?w=400' },
+            { id: 9, title: '蜘蛛侠', genre: '动作', poster: 'https://images.unsplash.com/photo-1612036782180-6f0b6cd846fe?w=400' },
+            { id: 10, title: '哥斯拉-1.0', genre: '科幻', poster: 'https://images.unsplash.com/photo-1568833450751-fba3c6b2d129?w=400' }
+        ];
+
+        let selectedForPoster = [];
+
+        /**
+         * 2. 九宫格核心逻辑
+         */
+        function renderPosterGrid() {
+            const container = document.getElementById('grid-container');
+            container.innerHTML = '';
+            
+            // 始终渲染 9 个格子
+            for(let i=0; i<9; i++) {
+                const movie = selectedForPoster[i];
+                const div = document.createElement('div');
+                div.className = "grid-item rounded bg-slate-900 border border-slate-800 flex items-center justify-center overflow-hidden";
+                
+                if(movie) {
+                    div.innerHTML = `<img src="${movie.poster}" crossorigin="anonymous" class="w-full h-full object-cover">`;
+                    div.onclick = () => removeMovieFromPoster(i);
+                } else {
+                    div.innerHTML = `<span class="text-slate-800 text-2xl font-black">${i+1}</span>`;
+                }
+                container.appendChild(div);
+            }
+            document.getElementById('count').innerText = selectedForPoster.length;
+        }
+
+        function renderPool() {
+            const pool = document.getElementById('movie-pool');
+            pool.innerHTML = mockMoviesPool.map(m => `
+                <div onclick="addToPoster(${m.id})" class="grid-item cursor-pointer rounded-md overflow-hidden border border-transparent hover:border-indigo-500 transition">
+                    <img src="${m.poster}" class="w-full h-full object-cover opacity-60 hover:opacity-100 transition">
+                </div>
+            `).join('');
+        }
+
+        function addToPoster(id) {
+            if(selectedForPoster.length >= 9) return;
+            const movie = mockMoviesPool.find(m => m.id === id);
+            // 防止重复添加
+            if(selectedForPoster.some(m => m.id === id)) return;
+            selectedForPoster.push(movie);
+            renderPosterGrid();
+        }
+
+        function removeMovieFromPoster(index) {
+            selectedForPoster.splice(index, 1);
+            renderPosterGrid();
+        }
+
+        function clearPoster() {
+            selectedForPoster = [];
+            renderPosterGrid();
+        }
+
+        async function generateImage() {
+            if(selectedForPoster.length === 0) {
+                alert("请先添加电影到九宫格");
+                return;
+            }
+            const canvas = document.getElementById('poster-canvas');
+            const btn = event.target;
+            btn.innerText = "正在生成...";
+            
+            // 使用 html2canvas 截图
+            // 注意：跨域图片需要服务端支持或设置 crossorigin
+            try {
+                const result = await html2canvas(canvas, {
+                    backgroundColor: "#020617", // slate-950
+                    scale: 2, // 提高清晰度
+                    useCORS: true // 尝试跨域渲染
+                });
+                
+                const link = document.createElement('a');
+                link.download = 'My-CineMatch-Poster.png';
+                link.href = result.toDataURL('image/png');
+                link.click();
+            } catch (err) {
+                console.error(err);
+                alert("图片生成失败，可能是图片跨域限制导致。");
+            }
+            btn.innerText = "下载图片";
+        }
+
+        /**
+         * 3. Tab1 探索 & Tab2 VS 逻辑 (保持并精简)
+         */
+        function updateFilter(type, value) {
+            currentFilters[type] = value;
+            if(type === 'region') {
+                document.querySelectorAll('#region-filter button').forEach(btn => btn.classList.replace('bg-indigo-600', 'bg-slate-700'));
+                event.target.classList.replace('bg-slate-700', 'bg-indigo-600');
+            }
+            fetchMovies();
+        }
+
+        async function fetchMovies() {
+            const container = document.getElementById('movie-list');
+            container.innerHTML = '<div class="col-span-full py-20 text-center text-slate-500">正在同步 TMDB...</div>';
+            try {
+                const url = `https://api.themoviedb.org/3/discover/movie?language=zh-CN&page=1&primary_release_year=${currentFilters.year}&sort_by=${currentFilters.sort}&with_origin_country=${currentFilters.region}&vote_count.gte=100`;
+                const response = await fetch(url, { headers: { Authorization: `Bearer ${TMDB_ACCESS_TOKEN}` } });
+                const data = await response.json();
+                renderMovies(data.results);
+            } catch (e) { container.innerHTML = '<div class="col-span-full text-red-500 text-center">请检查配置</div>'; }
+        }
+
+        function renderMovies(movies) {
+            const container = document.getElementById('movie-list');
+            container.innerHTML = movies.slice(0, 10).map(m => `
+                <div class="bg-slate-800 rounded-lg overflow-hidden border border-slate-700">
+                    <img src="${IMAGE_BASE_URL + m.poster_path}" class="aspect-[2/3] object-cover w-full">
+                    <div class="p-2 truncate font-bold text-xs">${m.title}</div>
+                </div>`).join('');
+        }
+
+        // VS 逻辑略 (使用你原本的 vsState 和 startVsRound)
+        let vsState = { round: 1, genreCounts: {} };
+        function startVsRound() {
+            if (vsState.round > 10) { showVsResult(); return; }
+            document.getElementById('vs-progress').style.width = `${vsState.round * 10}%`;
+            document.getElementById('vs-round-num').innerText = vsState.round;
+            let shuffled = [...mockMoviesPool].sort(() => 0.5 - Math.random());
+            let movieA = shuffled[0], movieB = shuffled[1];
+            document.getElementById('vs-container').innerHTML = `
+                <button onclick="handleVsChoice('${movieA.genre}')" class="vs-card bg-slate-800 rounded-xl p-3 border-2 border-slate-700 hover:border-indigo-500 flex items-center gap-4">
+                    <img src="${movieA.poster}" class="w-16 h-24 object-cover rounded shadow">
+                    <div class="text-left"><h4 class="font-bold">${movieA.title}</h4><span class="text-[10px] bg-slate-700 px-2 py-1 rounded">${movieA.genre}</span></div>
+                </button>
+                <div class="text-center italic text-slate-700">VS</div>
+                <button onclick="handleVsChoice('${movieB.genre}')" class="vs-card bg-slate-800 rounded-xl p-3 border-2 border-slate-700 hover:border-indigo-500 flex items-center gap-4">
+                    <img src="${movieB.poster}" class="w-16 h-24 object-cover rounded shadow">
+                    <div class="text-left"><h4 class="font-bold">${movieB.title}</h4><span class="text-[10px] bg-slate-700 px-2 py-1 rounded">${movieB.genre}</span></div>
+                </button>`;
+        }
+        function handleVsChoice(genre) {
+            vsState.genreCounts[genre] = (vsState.genreCounts[genre] || 0) + 1;
+            vsState.round++;
+            startVsRound();
+        }
+        function showVsResult() {
+            document.getElementById('vs-game-view').classList.add('hidden');
+            document.getElementById('vs-result-view').classList.remove('hidden');
+            let favorite = Object.keys(vsState.genreCounts).reduce((a, b) => vsState.genreCounts[a] > vsState.genreCounts[b] ? a : b, '电影爱好者');
+            document.getElementById('favorite-genre').innerText = favorite + "爱好者";
+        }
+        function resetVsGame() {
+            vsState = { round: 1, genreCounts: {} };
+            document.getElementById('vs-game-view').classList.remove('hidden');
+            document.getElementById('vs-result-view').classList.add('hidden');
+            startVsRound();
+        }
+
+        /**
+         * 基础功能
+         */
+        function switchTab(id) {
+            document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+            document.getElementById(id).classList.add('active');
+            document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('text-indigo-500', 'border-indigo-500'));
+            document.getElementById('btn-'+id).classList.add('text-indigo-500', 'border-indigo-500');
+            if(id === 'vs' && vsState.round === 1) startVsRound();
+            if(id === 'poster') { renderPool(); renderPosterGrid(); }
+        }
+
+        document.addEventListener('DOMContentLoaded', fetchMovies);
+    </script>
+</body>
+</html>
